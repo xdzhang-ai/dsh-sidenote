@@ -22,6 +22,9 @@
 .documentPath { margin: -4px 0 6px; color: var(--dsw-alias-label-tertiary); font-size: 11px; overflow-wrap: anywhere; }
 .documentSource { overflow-wrap: anywhere; }
 .contextText { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; user-select: text; }
+/* 引文本身是「回到原文」的入口：默认读作正文，hover 才给出可点的提示。 */
+.contextQuote { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.contextQuote:hover { text-decoration: underline dotted; text-underline-offset: 2px; }
 .contextActions { display: flex; flex: none; gap: 2px; }
 .contextAction { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; transition: color 120ms, background 120ms; }
 .contextAction:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
@@ -30,11 +33,16 @@
 .contextFooter { padding: 2px 10px 4px; }
 .chipClearAll { border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-tertiary); padding: 4px 6px; cursor: pointer; font: inherit; font-size: 12px; }
 .chipClearAll:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-state-error-primary); }
-.chipMain:focus-visible, .chipDismiss:focus-visible, .contextAction:focus-visible, .chipClearAll:focus-visible, .contextEditor:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.chipMain:focus-visible, .chipDismiss:focus-visible, .contextAction:focus-visible, .contextQuote:focus-visible, .chipClearAll:focus-visible, .contextEditor:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 .storageNotice { flex-basis: 100%; font-size: 12px; color: var(--dsw-alias-label-secondary); }
 @keyframes contextAppear { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 @media (hover: none) { .chipMain { padding-right: 32px; } .chipDismissShade { opacity: 1; } .chipDismiss { pointer-events: auto; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .contextPanel { animation: none; } .chip, .chipDismissShade, .chipDismiss, .contextItem, .contextAction { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .contextPanel { animation: none; } .chip, .chipDismissShade, .chipDismiss, .contextItem, .contextAction { transition: none; } .jumpRect { animation: none; } }
+
+/* 跳回原文的一次性高亮：固定在视口坐标系，滚动后由调用方重新取样。 */
+.jumpLayer { position: fixed; inset: 0; z-index: 60; overflow: hidden; pointer-events: none; }
+.jumpRect { position: absolute; border-radius: 3px; background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 45%, transparent); animation: jumpFlash 1600ms ease-out forwards; }
+@keyframes jumpFlash { 0% { opacity: 0; } 10% { opacity: 1; } 55% { opacity: 1; } 100% { opacity: 0; } }
 
 .userContextHost { display: contents; }
 /* Slot-level flex order must target a box, including when another plugin styles it. */

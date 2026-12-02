@@ -8,6 +8,7 @@ import { hostDiagnostics } from '../host/probes.ts'
 import type { ChatAnnotation, DocumentAnnotation, AnnotationStore } from './model.ts'
 import { DocumentQuoteContent } from './DocumentQuoteContent.tsx'
 import type { ReflowStore } from '../reflow.ts'
+import { locateAnnotation, type JumpRect } from './jump.ts'
 import { t } from '../locales.ts'
 import { useLocaleTick } from '../locale-tick.ts'
 import { AnnotationBoundary } from './boundary.tsx'
@@ -16,7 +17,7 @@ import css from './annotations.module.css'
 type Kind = 'annotations' | 'documents' | 'reflows'
 interface ChipProps { readonly session: InputZone['session']; readonly input: InputZone['input'] }
 
-function AnnotationDetail({ item, store, pending, onEdit }: { item: ChatAnnotation; store: AnnotationStore; pending: boolean; onEdit(): void }) {
+function AnnotationDetail({ item, store, pending, onEdit, onJump }: { item: ChatAnnotation; store: AnnotationStore; pending: boolean; onEdit(): void; onJump(): void }) {
   const [editing, setEditing] = useState(false)
   const [note, setNote] = useState(item.note)
   const cancelled = useRef(false)
@@ -25,7 +26,7 @@ function AnnotationDetail({ item, store, pending, onEdit }: { item: ChatAnnotati
     <span className={css.contextNumber}>{item.number}.</span>
     <div className={css.contextContent}>
       <div className={css.contextLabel}>{t('selectedText')}</div>
-      <div className={css.contextText}>{item.text}</div>
+      <button type="button" className={`${css.contextText} ${css.contextQuote}`} title={t('jumpToSource')} onClick={onJump}>{item.text}</button>
       <div className={css.contextLabel}>{t('userComment')}</div>
       {editing ? <textarea autoFocus rows={3} className={css.contextEditor} aria-label={t('userComment')} value={note} onChange={event => { setNote(event.target.value) }} onBlur={save} onKeyDown={event => {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled.current = true; setEditing(false) }
@@ -60,6 +61,9 @@ function ContextChips({ ctx, store, reflow, sessionId }: { ctx: Context; store: 
   const documents = allActive.filter((item): item is DocumentAnnotation => !!item.document)
   const reflows = reflow.list(sessionId)
   const submission = store.getSubmission(sessionId)
+  const [flash, setFlash] = useState<{ token: number; rects: readonly JumpRect[] } | null>(null)
+  const flashToken = useRef(0)
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const hasItems = open?.kind === 'annotations' ? active.length > 0 : open?.kind === 'documents' ? documents.length > 0 : reflows.length > 0
   const shown = open !== null && hasItems
   const label = (kind: Kind) => kind === 'documents' ? t('documentChip', { n: documents.length }) : kind === 'annotations' ? t(active.length === 1 ? 'chipOne' : 'chipMany', { n: active.length }) : t(reflows.length === 1 ? 'reflowChipOne' : 'reflowChipMany', { n: reflows.length })
@@ -69,6 +73,17 @@ function ContextChips({ ctx, store, reflow, sessionId }: { ctx: Context; store: 
     if (!submission.pending && submission.error === t('inputUnavailable') && resolveInput(ctx, sessionId)) store.setSubmission(sessionId, { pending: false })
   }, [capabilities, sessionId])
   useEffect(() => { if (!hasItems) setOpen(null) }, [hasItems])
+  useEffect(() => () => clearTimeout(flashTimer.current), [])
+  /** 回到引用原文：滚动 + 一次性闪烁；解析不到就保持面板原状。 */
+  const jumpTo = (item: ChatAnnotation): void => {
+    const target = locateAnnotation(item, sessionId)
+    if (target === null || target.rects.length === 0) return
+    flashToken.current += 1
+    const token = flashToken.current
+    setFlash({ token, rects: target.rects })
+    clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setFlash(current => current?.token === token ? null : current), 1800)
+  }
   useLayoutEffect(() => {
     if (!shown) return
     const place = () => {
@@ -112,8 +127,13 @@ function ContextChips({ ctx, store, reflow, sessionId }: { ctx: Context; store: 
     clearTimer()
     if (!open?.pinned) timer.current = setTimeout(() => { setOpen({ kind, pinned: false }) }, 160)
   }} onPointerLeave={leave}>
-    <button type="button" className={css.chipMain} data-context-kind={kind} aria-haspopup="dialog" aria-expanded={shown && open.kind === kind} aria-controls={id} onClick={() => {
-      clearTimer(); setOpen(open?.kind === kind && open.pinned ? null : { kind, pinned: true })
+    <button type="button" className={css.chipMain} data-context-kind={kind} aria-haspopup="dialog" aria-expanded={shown && open.kind === kind} aria-controls={id} title={kind === 'annotations' ? t('jumpChipTitle') : undefined} onClick={() => {
+      clearTimer()
+      // 已展开的 chip 再点 = 收起列表；首次点开顺带回到引用的原文位置。
+      if (open?.kind === kind && open.pinned) { setOpen(null); return }
+      const first = active[0]
+      if (kind === 'annotations' && first) jumpTo(first)
+      setOpen({ kind, pinned: true })
     }}>{kind !== 'reflows' ? <IconListPenOutline16 size={14} /> : <IconShareOutline16 size={14} />}<span>{label(kind)}</span></button>
     <span className={css.chipDismissShade}><button type="button" className={css.chipDismiss} disabled={submission.pending} aria-label={t(kind === 'annotations' ? 'clearAnnotations' : kind === 'documents' ? 'clearDocuments' : 'clearReflows')} title={t(kind === 'annotations' ? 'clearAnnotations' : kind === 'documents' ? 'clearDocuments' : 'clearReflows')} onClick={() => { clear(kind) }}><IconCloseOutline16 size={14} /></button></span>
   </span>
@@ -124,7 +144,7 @@ function ContextChips({ ctx, store, reflow, sessionId }: { ctx: Context; store: 
     {submission.error && <span className={css.storageNotice} role="alert">{submission.error}</span>}
     {shown && createPortal(<div ref={panel} id={id} role="dialog" tabIndex={-1} aria-label={label(open.kind)} className={css.contextPanel} style={position} data-sidenote-context-preview data-sidenote-no-quote onPointerEnter={clearTimer} onPointerLeave={leave}>
       <ul className={css.contextList}>
-        {open.kind === 'annotations' ? active.map(item => <AnnotationDetail key={item.id} item={item} store={store} pending={submission.pending} onEdit={() => { setOpen({ kind: 'annotations', pinned: true }) }} />) : open.kind === 'documents' ? documents.map(item => <li key={item.id} className={css.contextItem}>
+        {open.kind === 'annotations' ? active.map(item => <AnnotationDetail key={item.id} item={item} store={store} pending={submission.pending} onEdit={() => { setOpen({ kind: 'annotations', pinned: true }) }} onJump={() => { jumpTo(item) }} />) : open.kind === 'documents' ? documents.map(item => <li key={item.id} className={css.contextItem}>
           <span className={css.contextNumber}>{item.number}.</span>
           <DocumentQuoteContent source={item.document} text={item.text} />
           <div className={css.contextActions}><button type="button" className={css.contextAction} disabled={submission.pending} aria-label={t('removeDocument', { n: item.number })} title={t('removeTitle')} onClick={() => store.remove(item.id)}><IconTrashOutline16 size={16} /></button></div>
@@ -139,6 +159,9 @@ function ContextChips({ ctx, store, reflow, sessionId }: { ctx: Context; store: 
         </li>)}
       </ul>
       <div className={css.contextFooter}><button type="button" className={css.chipClearAll} disabled={submission.pending} onClick={() => { clear(open.kind) }}>{t('clearAll')}</button></div>
+    </div>, document.body)}
+    {flash !== null && createPortal(<div className={css.jumpLayer} aria-hidden="true" data-sidenote-annotation-ui>
+      {flash.rects.map((rect, index) => <span key={`${flash.token}:${index}`} className={css.jumpRect} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
     </div>, document.body)}
   </div>
 }
