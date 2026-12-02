@@ -203,6 +203,8 @@ export const en = {
   chipMany: '{n} annotations',
   removeTitle: 'Remove annotation',
   removeAria: 'Remove annotation {n}',
+  jumpToSource: 'Jump to the quoted text',
+  jumpChipTitle: 'Jump back to the quoted text',
 
   // model-facing quote format
   noteLine: 'Note: {note}',
@@ -477,6 +479,8 @@ export const zh: Record<CopyKey, string> = {
   chipMany: '{n} 条注释',
   removeTitle: '移除注释',
   removeAria: '移除注释 {n}',
+  jumpToSource: '定位到引用的原文',
+  jumpChipTitle: '回到引用的原文位置',
 
   noteLine: '注解：{note}',
   noNote: '（无注解）',
