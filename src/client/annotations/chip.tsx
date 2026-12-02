@@ -160,7 +160,7 @@ function ContextChips({ ctx, store, reflow, sessionId }: { ctx: Context; store: 
       </ul>
       <div className={css.contextFooter}><button type="button" className={css.chipClearAll} disabled={submission.pending} onClick={() => { clear(open.kind) }}>{t('clearAll')}</button></div>
     </div>, document.body)}
-    {flash !== null && createPortal(<div className={css.jumpLayer} aria-hidden="true" data-sidenote-annotation-ui>
+    {flash !== null && createPortal(<div className={css.jumpLayer} aria-hidden="true" data-sidenote-annotation-ui data-sidenote-jump-flash>
       {flash.rects.map((rect, index) => <span key={`${flash.token}:${index}`} className={css.jumpRect} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
     </div>, document.body)}
   </div>

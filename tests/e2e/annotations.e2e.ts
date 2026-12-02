@@ -186,6 +186,36 @@ test.describe('annotation editor lifecycle', () => {
     await page.screenshot({ path: 'test-results/annotation-empty-saved.png' })
   })
 
+  test('clicking the annotation chip scrolls back to the quoted passage', async ({ page }) => {
+    await addQuote(page)
+    await composerOf(page).click()
+    await expect(page.locator(`${OVERLAY} textarea`)).toHaveCount(0)
+    const chip = page.locator('[data-sidenote-context-dock] [data-context-kind="annotations"]')
+    await expect(chip).toBeVisible()
+    await expect(chip).toHaveAttribute('title', /回到引用的原文位置|Jump back to the quoted text/)
+
+    // 先把引文滚出视口，让点击必须真的把正文滚回去。
+    await page.locator('[data-conversation-scroll]').first().evaluate(el => { el.scrollTop = el.scrollHeight })
+    await page.evaluate(() => {
+      const scope = window as unknown as { __jumpCalls?: string[] }
+      scope.__jumpCalls = []
+      const original = Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = function (this: Element, ...rest: unknown[]) {
+        scope.__jumpCalls!.push((this.textContent ?? '').slice(0, 200))
+        return original.apply(this, rest as [ScrollIntoViewOptions?])
+      }
+    })
+
+    await chip.click()
+    const quote = page.locator('[data-chat-flow-kind="assistant-step"]').filter({ hasText: 'full history snapshot' }).first()
+    await expect(quote).toBeInViewport()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __jumpCalls: string[] }).__jumpCalls.some(text => text.includes('full history snapshot')))).toBe(true)
+    await expect(page.locator('[data-sidenote-jump-flash] > span').first()).toBeVisible()
+    // 跳转后顺带展开注释列表，方便继续编辑或回看。
+    await expect(page.locator('[data-sidenote-context-preview]')).toBeVisible()
+    await page.screenshot({ path: 'test-results/annotation-jump.png' })
+  })
+
   test('typed note survives composer click, reload and Enter submission', async ({ page }) => {
     await addQuote(page)
     await page.locator(`${OVERLAY} textarea`).fill('刚输入的中文注解')
