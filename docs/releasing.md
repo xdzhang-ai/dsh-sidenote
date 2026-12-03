@@ -43,12 +43,18 @@
 
 本 fork 不走 npm：推送 `v*` tag 即触发 [`release.yml`](../.github/workflows/release.yml)，在 CI 里安装依赖、构建、跑架构检查/类型检查/单测，`pnpm pack` 出带 `lib/` 的 tarball，并把该 tarball 上传为对应 tag 的 GitHub Release 资产。tag 允许 `vX.Y.Z` 或 `vX.Y.Z-<后缀>`，资产名取自 `package.json` 版本。
 
-安装：
+安装（二选一）：
 
 ```bash
+# 1) Release 资产（CI 已构建，安装最快）
 dsh plugin --profile desktop add \
   https://github.com/xdzhang-ai/dsh-sidenote/releases/download/vX.Y.Z-jump/dsh-sidenote-X.Y.Z.tgz
+
+# 2) git tag（在本机用 prepare 现编译）
+dsh plugin --profile desktop add github:xdzhang-ai/dsh-sidenote#vX.Y.Z-jump
 ```
+
+从 git tag 安装时 pnpm 11 会拦截 `prepare`，需先把该 tag 的 codeload 地址加进 profile 的 `pnpm-workspace.yaml` 的 `allowBuilds`（键为 `dsh-sidenote@https://codeload.github.com/xdzhang-ai/dsh-sidenote/tar.gz/<sha>`，pnpm 报错时会打印完整键）；每个新 tag 都要新增一条。
 
 ## 兼容窗口变更
 
