@@ -66,7 +66,8 @@
     "test:desktop": "pnpm build && pnpm pack && bash scripts/e2e-desktop.sh",
     "test:compat": "bash scripts/e2e-upgrade.sh",
     "pretest:mount": "pnpm build && pnpm pack",
-    "check:arch": "node scripts/check-arch.mjs"
+    "check:arch": "node scripts/check-arch.mjs",
+    "prepare": "npm run build"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.1 <0.2.3-0",
