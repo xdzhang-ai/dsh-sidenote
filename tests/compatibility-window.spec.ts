@@ -36,28 +36,28 @@ const hosts = (result: ReturnType<typeof resolve>) => {
 describe('current and alpha native host windows', () => {
   it('admits the new RC series and rejects old hosts for the current plugin', () => {
     const value = liveManifest()
-    expect(hosts(resolve(value))).toEqual(['0.2.2-rc.1'])
-    for (const version of ['0.2.1-rc.5', '0.2.1', '0.2.2-alpha.3', '0.2.3-alpha.1']) {
+    expect(hosts(resolve(value))).toEqual(['0.3.0-rc.1'])
+    for (const version of ['0.2.1-rc.5', '0.2.1', '0.2.2-rc.1', '0.2.3-alpha.1', '0.3.1-rc.1']) {
       expect(JSON.parse(resolve(value, ['--candidate', version]).stdout).eligible).toBe(false)
     }
-    for (const version of ['0.2.2-rc.1', '0.2.2-rc.100', '0.2.2']) {
+    for (const version of ['0.3.0-rc.1', '0.3.0-rc.100', '0.3.0']) {
       expect(JSON.parse(resolve(value, ['--candidate', version]).stdout).eligible).toBe(true)
     }
   })
 
   it('records older channels after rollover and still requires admission for newer series', () => {
     const registry = {
-      versions: ['0.2.1-rc.5', '0.2.2-alpha.3', '0.2.2-rc.1', '0.2.3-alpha.1'],
-      'dist-tags': { latest: '0.2.1-rc.5', next: '0.2.2-rc.1', alpha: '0.2.2-alpha.3' },
+      versions: ['0.2.1-rc.5', '0.2.2-alpha.3', '0.3.0-rc.1'],
+      'dist-tags': { latest: '0.2.1-rc.5', next: '0.3.0-rc.1', alpha: '0.2.2-alpha.3' },
     }
     const result = resolve(liveManifest(), [], registry)
-    expect(hosts(result)).toEqual(['0.2.2-rc.1'])
+    expect(hosts(result)).toEqual(['0.3.0-rc.1'])
     const plan = JSON.parse(result.stdout)
     expect(plan.channels.filter((channel: { eligible: boolean; olderThanMinimum: boolean }) => !channel.eligible && !channel.olderThanMinimum)).toEqual([])
-    registry['dist-tags'].alpha = '0.2.3-alpha.1'
+    registry['dist-tags'].alpha = '0.3.1-rc.1'
     const advanced = JSON.parse(resolve(liveManifest(), [], registry).stdout)
     expect(advanced.channels.filter((channel: { eligible: boolean; olderThanMinimum: boolean }) => !channel.eligible && !channel.olderThanMinimum)).toEqual([
-      { channel: 'alpha', version: '0.2.3-alpha.1', eligible: false, verified: false, olderThanMinimum: false },
+      { channel: 'alpha', version: '0.3.1-rc.1', eligible: false, verified: false, olderThanMinimum: false },
     ])
   })
   it('bounds required PR checks while retaining the full verified inventory', () => {
@@ -85,9 +85,9 @@ describe('current and alpha native host windows', () => {
   })
 
   it('shards every discovered host after deduplicating channels', () => {
-    const registry = { versions: ['0.2.2-rc.1', '0.2.2-rc.2'], 'dist-tags': { latest: '0.2.2-rc.2', next: '0.2.2-rc.2' } }
+    const registry = { versions: ['0.3.0-rc.1', '0.3.0-rc.2'], 'dist-tags': { latest: '0.3.0-rc.2', next: '0.3.0-rc.2' } }
     const result = resolve(liveManifest(), ['--all', '--shards', '4'], registry)
-    expect(hosts(result)).toEqual([...Array(4).fill('0.2.2-rc.1'), ...Array(4).fill('0.2.2-rc.2')])
+    expect(hosts(result)).toEqual([...Array(4).fill('0.3.0-rc.1'), ...Array(4).fill('0.3.0-rc.2')])
     const rows = JSON.parse(result.stdout).matrix.include
     expect(new Set(rows.map((row: { 'dsh-version': string; 'shard-index': number }) => `${row['dsh-version']}/${row['shard-index']}`)).size).toBe(8)
   })

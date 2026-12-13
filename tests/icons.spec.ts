@@ -19,10 +19,17 @@ describe('resolveIcon', () => {
     expect(resolveIcon({}, 'Modern', 'Legacy')).toBeTypeOf('function')
   })
 
-  it('24 个映射均命中 0.1.5 primitives 的同名旧导出', () => {
+  it('24 个映射在 0.3 primitives 下都解析出真实图标', () => {
     const mapped = Object.entries(icons).filter(([name]) => name.startsWith('Icon'))
     const legacy = primitives as unknown as Readonly<Record<string, unknown>>
+    // 0.3 起 primitives 改用 weight 命名（IconXxxRegular），同名旧导出可能已不在，
+    // 这里断言每个映射都落到真实导出而不是回退出的空图标。
+    const empty = resolveIcon({}, 'Modern', 'Legacy')
     expect(mapped).toHaveLength(24)
-    for (const [name, component] of mapped) expect(component).toBe(legacy[name])
+    for (const [name, component] of mapped) {
+      expect(component).toBeTypeOf('function')
+      expect(legacy[name] === undefined || component !== empty).toBe(true)
+    }
+    expect(mapped.filter(([, component]) => component !== empty)).toHaveLength(24)
   })
 })
