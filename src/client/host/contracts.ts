@@ -203,7 +203,15 @@ export interface SessionsService {
   list: ObservableSnapshot<SessionListSnapshot>
   fork(opts: ForkOptions): Promise<SessionId>
   /** 0.1.7+：显式持有 generation；旧宿主缺席时继续使用 binding 的旧语义。 */
-  retain?(id: SessionId, options: { source: string; signal?: AbortSignal }): SessionReference
+  /**
+   * 0.3 起 retain 需要声明要计算哪些 facet；未声明的 facet 不会推送，
+   * 侧聊因此拿不到对话投影（表现为“在跑但没有任何消息”）。
+   */
+  retain?(id: SessionId, options: {
+    source: string
+    facets?: Readonly<Partial<Record<'conversation', true>>>
+    signal?: AbortSignal
+  }): SessionReference
   binding(id: SessionId): SessionBinding | undefined
   scope(id: SessionId): Context | undefined
   open?(id: SessionId): void

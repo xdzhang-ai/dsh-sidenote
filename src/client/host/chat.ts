@@ -201,5 +201,10 @@ export function chatSourceOf(ctx: Context, binding: SessionBinding | undefined):
 
 /** Retain the exact target generation on hosts that expose session ownership. */
 export function retainSession(ctx: Context, sessionId: string, signal?: AbortSignal): SessionReference | undefined {
-  return ctx.sessions.retain?.(sessionId, { source: 'dsh-sidenote', ...(signal === undefined ? {} : { signal }) })
+  return ctx.sessions.retain?.(sessionId, {
+    source: 'dsh-sidenote',
+    // 0.3 只计算显式声明的 facet；没有 conversation 就没有节点投影。
+    facets: { conversation: true },
+    ...(signal === undefined ? {} : { signal }),
+  })
 }

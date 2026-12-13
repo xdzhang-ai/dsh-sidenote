@@ -64,7 +64,8 @@ describe('retainSession（0.1.7 显式 generation 所有权）', () => {
     const env = makeEnv({ parentRunning: false, retainRequired: true })
     const id = currentChildId()
     const reference = retainSession(env.ctx, id)
-    expect(env.retain).toHaveBeenCalledWith(id, { source: 'dsh-sidenote' })
+    // 0.3 起必须显式声明 conversation facet，否则对话投影不会被计算。
+    expect(env.retain).toHaveBeenCalledWith(id, { source: 'dsh-sidenote', facets: { conversation: true } })
     expect(reference?.binding.session).toBeDefined()
     expect(env.retainedCount()).toBe(1)
     reference?.release()
