@@ -78,7 +78,7 @@ export function apply(ctx) {
         reply = marker ? `Referenced side chat: ${marker}.` : 'The native session reference is missing.'
       } else if (text.endsWith('[e2e:mixed-references]')) {
         const received = ['document', 'annotation', 'reflow'].every(type => text.includes('<reference type="' + type + '"'))
-          && text.includes('source="paper.pdf" page-start="1" page-end="1"')
+          && /source="[^"]*paper\.pdf" page-start="1" page-end="1"/.test(text)
           && text.includes('<answer>Controlled E2E reply.') && text.includes('<note>NOTE-MIXED-')
         reply = received ? 'Mixed document, annotation and reflow references reached the model adapter.' : 'Mixed context is missing.'
       } else if (text.endsWith('[e2e:document-quotes]')) {

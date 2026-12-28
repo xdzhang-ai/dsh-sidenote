@@ -9,7 +9,7 @@
 .nativeConversation { flex: 1; }
 .chatView { display: flex; flex-direction: column; flex: 1 0 auto; min-width: 0; }
 /* Match the host's outer clearance followed by its centered content column. */
-.mainContext { box-sizing: border-box; width: 100%; flex: none; padding: 12px calc(var(--dsh-composer-side-clearance, 8px) + 16px) 4px; min-width: 0; }
+.mainContext { position: sticky; top: 0; z-index: 2; box-sizing: border-box; width: 100%; flex: none; padding: 12px calc(var(--dsh-composer-side-clearance, 8px) + 16px) 4px; min-width: 0; background: var(--dsw-alias-bg-base); }
 .contextColumn { width: 100%; max-width: var(--dsh-chat-content-width, 748px); margin-inline: auto; min-width: 0; }
 .historyToggle { display: flex; align-items: center; gap: 6px; }
 .contextHint { color: var(--dsw-alias-label-tertiary); font-size: 12px; }

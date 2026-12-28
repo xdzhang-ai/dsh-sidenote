@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { dragText, openSideChat, prepareSeedPage, registerSeedWorkspace, selectModel, sideChatOf, userMessagesOf, sessionEventsOf, USER_BUBBLE } from './journey'
 
+const workspace = process.env.DSH_E2E_WORKSPACE!
+
 test.beforeAll(async () => {
-  const workspace = process.env.DSH_E2E_WORKSPACE!
   writeFileSync(join(workspace, 'document-notes.md'), '# Reading notes\n\nMarkdown excerpt marker.\n\n- First list item\n- Second list item\n\n```ts\nconst excerpt = "complete code"\n```\n')
   writeFileSync(join(workspace, 'document-code.ts'), 'const documentExcerpt = "code marker"\nconst second = 2\n')
   writeFileSync(join(workspace, 'document-plain.txt'), 'Plain text excerpt marker\nSecond line\n')
@@ -108,7 +109,7 @@ test('document quotes: Markdown, code and plain text accumulate, survive reload 
   await expect(page.locator('[data-dsh-sidenote] button[class*="badge"]')).toHaveCount(0)
   // The official file navigator remains available beside the preview.
   for (const [file, text, selector] of [
-    ['document-code.ts', 'const documentExcerpt = "code marker"', '[data-code-block-content]'],
+    ['document-code.ts', 'const documentExcerpt = "code marker"', '[data-code-viewer] .cm-content'],
     ['document-plain.txt', 'Plain text excerpt marker', '[data-textpreview-plain]'],
   ]) {
     const filePreview = await openFile(page, file!)
@@ -178,7 +179,7 @@ for (const real of [false, true]) test(`${real ? 'account Flash ' : ''}mixed PDF
   await overlay.locator('textarea').fill(noteMarker)
   await overlay.locator('textarea').press('Enter')
   const preview = await openFile(page, 'paper.pdf')
-  await expect(preview.locator('[data-pdf-text]').first()).toBeVisible()
+  await expect(preview.locator('[data-pdf-preview] .textLayer').first()).toBeVisible()
   await drag(page, preview.locator('[data-pdf-preview]'), 'PDF first page')
   await toolbar(page).getByRole('button').click()
   await expect(docChip(main)).toHaveText(/×1/)
@@ -192,7 +193,7 @@ for (const real of [false, true]) test(`${real ? 'account Flash ' : ''}mixed PDF
   const wire = userMessagesOf(id).find(text => text.endsWith(prompt))!
   expect(wire.match(/<sidenote-context /g)).toHaveLength(1)
   for (const type of ['document', 'annotation', 'reflow']) expect(wire.match(new RegExp('<reference type="' + type + '"', 'g'))).toHaveLength(1)
-  expect(wire).toContain('source="paper.pdf" page-start="1" page-end="1"')
+  expect(wire).toContain(`source="${join(workspace, 'paper.pdf')}" page-start="1" page-end="1"`)
   expect(wire).toContain('type="annotation" index="1" source="main-chat"')
   expect(wire).toContain('type="reflow" index="1" source="side-chat"')
   expect(wire).toContain('<question>' + question + '</question>')
@@ -223,7 +224,7 @@ for (const [file, text] of [['paper.pdf', 'PDF first page'], ['notes.docx', 'Off
   test(`document quotes: ${file} uses the original source and PDF page number`, async ({ page }) => {
     const { main, id } = await start(page)
     const preview = await openFile(page, file!)
-    await expect(preview.locator('[data-pdf-text]').filter({ hasText: text! }).first()).toBeVisible({ timeout: 120_000 })
+    await expect(preview.locator('[data-pdf-preview] .textLayer').filter({ hasText: text! }).first()).toBeVisible({ timeout: 120_000 })
     await drag(page, preview.locator('[data-pdf-preview]'), text!)
     const selected = await page.evaluate(() => window.getSelection()!.toString())
     await toolbar(page).getByRole('button').click()
@@ -234,12 +235,12 @@ for (const [file, text] of [['paper.pdf', 'PDF first page'], ['notes.docx', 'Off
     await expect(panel).toContainText(text!)
     await page.screenshot({ animations: 'disabled', path: `test-results/document-quotes-${file}.png` })
     const stored = await page.evaluate(id => JSON.parse(localStorage.getItem('dsh-sidenote:annotations:v1:' + id) ?? '[]'), id)
-    expect(stored).toMatchObject([{ text: selected, document: { path: file, pageStart: 1, pageEnd: 1 } }])
+    expect(stored).toMatchObject([{ text: selected, document: { path: join(workspace, file!), pageStart: 1, pageEnd: 1 } }])
     await page.keyboard.press('Escape')
     if (file === 'paper.pdf') {
       const points = await preview.evaluate(el => {
-        const first = el.querySelector('[data-pdf-page="1"] [data-pdf-text] span')!.getBoundingClientRect()
-        const last = el.querySelector('[data-pdf-page="2"] [data-pdf-text] span')!.getBoundingClientRect()
+        const first = el.querySelector('.page[data-page-number="1"] .textLayer span')!.getBoundingClientRect()
+        const last = el.querySelector('.page[data-page-number="2"] .textLayer span')!.getBoundingClientRect()
         return { x1: first.left + 2, y1: first.top + first.height / 2, x2: last.left + last.width * .85, y2: last.top + last.height / 2 }
       })
       await page.evaluate(() => window.getSelection()?.removeAllRanges())
@@ -251,7 +252,7 @@ for (const [file, text] of [['paper.pdf', 'PDF first page'], ['notes.docx', 'Off
       await docChip(main).click()
       await expect(page.locator('[data-sidenote-context-preview]')).toContainText(/Pages 1–2|第 1–2 页/)
       const records = await page.evaluate(id => JSON.parse(localStorage.getItem('dsh-sidenote:annotations:v1:' + id) ?? '[]'), id)
-      expect(records[1]).toMatchObject({ text: across, document: { path: file, pageStart: 1, pageEnd: 2 } })
+      expect(records[1]).toMatchObject({ text: across, document: { path: join(workspace, file!), pageStart: 1, pageEnd: 2 } })
       await page.screenshot({ animations: 'disabled', path: 'test-results/document-quotes-pdf-cross-page.png' })
       await page.keyboard.press('Escape')
     }
@@ -259,8 +260,9 @@ for (const [file, text] of [['paper.pdf', 'PDF first page'], ['notes.docx', 'Off
     await expect(docChip(main)).toHaveText(file === 'paper.pdf' ? /×2/ : /×1/)
     if (file === 'paper.pdf') {
       await main.locator('[data-composer-input]').press('Enter')
-      await expect.poll(() => userMessagesOf(id).filter(text => text.includes('source="paper.pdf"'))).toHaveLength(1)
-      const wire = userMessagesOf(id).find(text => text.includes('source="paper.pdf"'))!
+      const source = `source="${join(workspace, 'paper.pdf')}"`
+      await expect.poll(() => userMessagesOf(id).filter(text => text.includes(source))).toHaveLength(1)
+      const wire = userMessagesOf(id).find(text => text.includes(source))!
       expect(wire.endsWith('</sidenote-context>')).toBe(true)
       expect(wire).toContain('page-start="1" page-end="2"')
       await page.reload()

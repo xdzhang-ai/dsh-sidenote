@@ -136,6 +136,171 @@ export function sessionStatusSource(ctx: Context): SessionStatusSource | undefin
   return sessionStatusSources.get(ctx)
 }
 
+type LooseRecord = Record<string, unknown>
+
+/**
+ * 0.4 publishes Chat as keyed target nodes without the old `legacy` slice.
+ * Callers below still consume the compact transcript shape, so adapt one
+ * immutable target snapshot at a time and cache it for useSyncExternalStore.
+ */
+const legacyConversationCache = new WeakMap<object, ConversationSnapshot>()
+
+function recordOf(value: unknown): LooseRecord | undefined {
+  return typeof value === 'object' && value !== null ? value as LooseRecord : undefined
+}
+
+function numberOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function legacyConversationFromKeyed(raw: LooseRecord, store: LooseRecord): ConversationSnapshot {
+  const getNode = store.get as ((key: string) => unknown) | undefined
+  const values = store.values as (() => readonly unknown[]) | undefined
+  const rawNodes: LooseRecord[] = []
+  const seen = new Set<string>()
+  const addNode = (value: unknown): void => {
+    const node = recordOf(value)
+    if (node === undefined) return
+    const key = typeof node.key === 'string' ? node.key : undefined
+    if (key !== undefined) {
+      if (seen.has(key)) return
+      seen.add(key)
+    }
+    rawNodes.push(node)
+  }
+  if (values !== undefined) {
+    for (const node of values.call(store)) addNode(node)
+  }
+  // Some lightweight hosts expose only order + get.
+  if (Array.isArray(raw.order) && getNode !== undefined) {
+    for (const key of raw.order) {
+      if (typeof key === 'string') addNode(getNode.call(store, key))
+    }
+  }
+
+  const nodes: LooseRecord[] = []
+  const runningCalls: LooseRecord[] = []
+  let runningAssistant: { turn: number; step: number; order: number; blocks: unknown } | undefined
+  const pushNode = (node: LooseRecord): void => { nodes.push(node) }
+
+  const addTool = (block: LooseRecord, fallbackSeq: number | undefined): void => {
+    const subCalls = Array.isArray(block.subCalls) ? block.subCalls : []
+    if (block.kind === 'tool-result') {
+      const seq = numberOf(block.seq) ?? fallbackSeq ?? 0
+      pushNode({ ...block, kind: 'tool-result', seq })
+    } else {
+      runningCalls.push({
+        callId: block.callId,
+        name: block.name,
+        turn: block.turn,
+        step: block.step,
+        argsRaw: typeof block.argsRaw === 'string' ? block.argsRaw : '',
+      })
+    }
+    for (const child of subCalls) {
+      const childRecord = recordOf(child)
+      if (childRecord !== undefined) addTool(childRecord, fallbackSeq)
+    }
+  }
+
+  for (const rawNode of rawNodes) {
+    const kind = rawNode.kind
+    const data = recordOf(rawNode.data)
+    const anchorSeq = numberOf(rawNode.anchorSeq)
+    switch (kind) {
+      case 'user':
+      case 'steering':
+      case 'context': {
+        if (data === undefined) break
+        const seq = numberOf(data.seq) ?? anchorSeq
+        pushNode({ ...data, kind, ...(seq === undefined ? {} : { seq }) })
+        break
+      }
+      case 'assistant-step': {
+        if (data === undefined) break
+        if (data.status === 'running') {
+          const candidate = {
+            turn: numberOf(data.turn) ?? 0,
+            step: numberOf(data.step) ?? 0,
+            order: anchorSeq ?? 0,
+            blocks: data.blocks,
+          }
+          if (runningAssistant === undefined
+            || candidate.turn > runningAssistant.turn
+            || (candidate.turn === runningAssistant.turn && candidate.step > runningAssistant.step)
+            || (candidate.turn === runningAssistant.turn && candidate.step === runningAssistant.step && candidate.order >= runningAssistant.order)) {
+            runningAssistant = candidate
+          }
+          break
+        }
+        const finalNode = recordOf(data.finalNode)
+        const seq = numberOf(finalNode?.seq) ?? anchorSeq ?? numberOf(data.seq) ?? 0
+        const blocks = finalNode?.blocks ?? data.blocks ?? []
+        pushNode({
+          ...data,
+          ...(finalNode ?? {}),
+          kind: 'assistant',
+          seq,
+          blocks,
+          ...(finalNode?.interrupted === true || data.status === 'interrupted' ? { interrupted: true } : {}),
+        })
+        break
+      }
+      case 'tool-call': {
+        const root = data === undefined ? undefined : recordOf(data.root)
+        if (root !== undefined) addTool(root, anchorSeq)
+        break
+      }
+      case 'turn-error':
+      case 'model-retry':
+      case 'turn-max-tokens':
+      case 'command': {
+        if (data === undefined) break
+        const seq = numberOf(data.seq) ?? anchorSeq ?? 0
+        pushNode({ ...data, kind, seq })
+        break
+      }
+      case 'compaction': {
+        if (data?.kind !== 'compaction') break
+        const seq = numberOf(data.seq) ?? anchorSeq
+        if (seq !== undefined) pushNode({ ...data, kind: 'compaction', seq })
+        break
+      }
+      default:
+        break
+    }
+  }
+  nodes.sort((a, b) => (numberOf(a.seq) ?? 0) - (numberOf(b.seq) ?? 0))
+
+  return {
+    sessionId: (typeof raw.sessionId === 'string' ? raw.sessionId : '') as ConversationSnapshot['sessionId'],
+    nodes,
+    running: raw.running === true,
+    ...(runningAssistant === undefined
+      ? {}
+      : { partial: { turn: runningAssistant.turn, step: runningAssistant.step, blocks: runningAssistant.blocks ?? [] } }),
+    ...(runningCalls.length === 0 ? {} : { runningCalls }),
+  }
+}
+
+/**
+ * Read either the pre-0.4 `{ legacy }` Chat slice or the 0.4 keyed Chat
+ * snapshot as the compact Conversation shape used by this plugin.
+ */
+export function legacyConversationOf(state: unknown): ConversationSnapshot | null {
+  const raw = recordOf(state)
+  if (raw === undefined) return null
+  if ('legacy' in raw) return (raw.legacy as ConversationSnapshot | null | undefined) ?? null
+  if (Array.isArray(raw.nodes)) return state as ConversationSnapshot
+  const store = recordOf(raw.nodes)
+  if (store === undefined || typeof store.get !== 'function') return null
+  const cached = legacyConversationCache.get(raw)
+  if (cached !== undefined) return cached
+  const legacy = legacyConversationFromKeyed(raw, store)
+  legacyConversationCache.set(raw, legacy)
+  return legacy
+}
+
 /** Durable conversation content; local submission echoes are never part of this face. */
 export interface ChatSource {
   subscribe(fn: () => void): () => void
@@ -175,7 +340,7 @@ export function chatSourceOf(ctx: Context, binding: SessionBinding | undefined):
     if (typeof target?.getSnapshot === 'function' && typeof target.subscribe === 'function') {
       return {
         subscribe: fn => target.subscribe(fn),
-        getLegacy: () => (target.getSnapshot() as { legacy?: ConversationSnapshot } | undefined)?.legacy ?? null,
+        getLegacy: () => legacyConversationOf(target.getSnapshot()),
         getCompletedReplySeqs: () => {
           const state = target.getSnapshot() as ChatReplySnapshot | undefined
           return state ? completedReplySeqsOf(state) : []

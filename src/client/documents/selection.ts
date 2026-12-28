@@ -17,12 +17,13 @@ export function captureDocumentSelection(sessionId: string) {
     const text = node.data.slice(start, end)
     if (!text) continue
     if (!documentTextAllowed(node, region.pdf)) {
-      if (region.pdf && text.trim() && !node.parentElement?.closest('[data-pdf-text]')) return null
+      if (region.pdf && text.trim() && !node.parentElement?.closest('[data-pdf-text], [data-pdf-preview] .textLayer')) return null
       continue
     }
     pieces.push(text)
     if (region.pdf && text.trim()) {
-      const page = Number(node.parentElement?.closest<HTMLElement>('[data-pdf-page]')?.dataset.pdfPage)
+      const host = node.parentElement?.closest<HTMLElement>('[data-pdf-page], [data-pdf-preview] .page[data-page-number]')
+      const page = Number(host?.dataset.pdfPage ?? host?.dataset.pageNumber)
       if (!Number.isSafeInteger(page) || page < 1) return null
       pages.push(page)
     }

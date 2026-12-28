@@ -48,6 +48,16 @@ it.each(['text', 'code'])('captures only the official %s content body', kind => 
   expect(captureDocumentSelection('main')).toBeNull()
 })
 
+it('captures the 0.4 CodeMirror code body and omits decoration text', () => {
+  const p = preview('code', 'src/example.ts')
+  p.body.innerHTML = '<div data-code-viewer><div>TypeScript</div><div data-code-viewer-mark="1">2</div><div class="cm-editor"><div class="cm-content"><div class="cm-line">const n = 1</div><div class="cm-line">const m = 2</div></div></div><div>Search</div></div>'
+  const lines = p.body.querySelectorAll('.cm-line')
+  select(lines[0]!.firstChild!, lines[1]!.firstChild!)
+  expect(captureDocumentSelection('main')?.text).toBe('const n = 1const m = 2')
+  select(p.body.querySelector('[data-code-viewer] > div')!.firstChild!)
+  expect(captureDocumentSelection('main')).toBeNull()
+})
+
 it.each(['pdf', 'office'])('keeps the %s source path and page range from selected text layers', kind => {
   const p = preview(kind, kind === 'pdf' ? 'paper.pdf' : 'notes.docx')
   p.body.innerHTML = '<section data-pdf-preview><div data-pdf-page="2"><div data-pdf-text>第2页文本</div></div><div data-pdf-page="3"><div data-pdf-text>第3页文本</div></div></section>'
@@ -56,6 +66,17 @@ it.each(['pdf', 'office'])('keeps the %s source path and page range from selecte
   expect(captureDocumentSelection('main')?.source).toEqual({ sessionId: 'main', path: kind === 'pdf' ? 'paper.pdf' : 'notes.docx', pageStart: 2, pageEnd: 3 })
   p.body.querySelector('[data-pdf-page="3"]')!.insertAdjacentHTML('beforebegin', '<p>页面正在加载</p>')
   expect(captureDocumentSelection('main')).toBeNull()
+})
+
+it('reads 0.4 PDF.js text-layer pages without treating chrome as document text', () => {
+  const p = preview('office', 'notes.docx')
+  p.body.innerHTML = '<section data-pdf-preview><div data-pdf-page="2"><div data-pdf-text>旧层文本</div></div><div class="page" data-page-number="4"><div class="textLayer"><span>Office excerpt</span></div></div><div class="page" data-page-number="5"><div class="textLayer"><span>Next page</span></div></div></section>'
+  const spans = p.body.querySelectorAll('.page span')
+  select(spans[0]!, spans[1]!)
+  expect(captureDocumentSelection('main')?.source).toEqual({ sessionId: 'main', path: 'notes.docx', pageStart: 4, pageEnd: 5 })
+  p.body.querySelector('[data-pdf-preview]')!.insertAdjacentHTML('beforeend', '<p>页面正在加载</p>')
+  select(spans[0]!.firstChild!, spans[0]!.firstChild!, 0, 1)
+  expect(captureDocumentSelection('main')?.text).toBe('O')
 })
 
 it('rejects mixed documents, unsupported renderers and removed source bodies', () => {

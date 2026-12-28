@@ -4,10 +4,12 @@ import type { DocumentSource } from '../annotations/document.ts'
 const BUILTIN = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/'
 const BODIES: Readonly<Record<string, string>> = {
   markdown: '[data-document-markdown]', text: '[data-textpreview-plain]',
-  code: '[data-code-preview] [data-code-block-content]', pdf: '[data-pdf-preview]', office: '[data-pdf-preview]',
+  // 0.4 renders code through the CodeMirror viewer; 0.3 used a plain code body.
+  code: '[data-code-preview] [data-code-block-content], [data-code-viewer] .cm-content',
+  pdf: '[data-pdf-preview]', office: '[data-pdf-preview]',
 }
 
-/** Pinned 0.2.2 preview DOM and workspace-path URI grammar; no third-party renderers. */
+/** Official preview DOM and workspace-path URI grammar; no third-party renderers. */
 export function documentRegionOf(range: Range, currentSessionId: string) {
   const start = elementOf(range.startContainer), end = elementOf(range.endContainer)
   const preview = start?.closest<HTMLElement>('[data-document-preview][data-textpreview-url]')
@@ -37,5 +39,5 @@ export function documentTextAllowed(node: Text, pdf: boolean): boolean {
   const element = node.parentElement
   if (!element || element.closest(NON_QUOTE) || !quoteNodeVisible(node)) return false
   if (getComputedStyle(element).userSelect === 'none') return false
-  return !pdf || element.closest('[data-pdf-text]') !== null
+  return !pdf || element.closest('[data-pdf-text], [data-pdf-preview] .textLayer') !== null
 }
